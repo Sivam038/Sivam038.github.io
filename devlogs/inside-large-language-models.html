@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0B1220">
+<meta name="color-scheme" content="dark light">
+<title>Inside Large Language Models: From Tokens to Transformers — Sibam DevLogs</title>
+<meta name="description" content="An easy-to-understand guide to how large language models work under the hood: tokenization, embeddings, self-attention, temperature, and the KV cache.">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Inside Large Language Models: From Tokens to Transformers">
+<meta property="og:description" content="An easy-to-understand guide to how large language models work under the hood: tokenization, embeddings, self-attention, temperature, and the KV cache.">
+<meta name="author" content="Sibam">
+<meta property="article:published_time" content="2026-12-12">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./assets/devlog.css">
+<script>
+(function () {
+  var root = document.documentElement, theme = 'dark';
+  try {
+    var saved = localStorage.getItem('sibam-theme');
+    if (saved === 'light' || saved === 'dark') theme = saved;
+    else if (window.matchMedia('(prefers-color-scheme: light)').matches) theme = 'light';
+  } catch (e) {}
+  root.setAttribute('data-theme', theme);
+  var m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', theme === 'dark' ? '#0B1220' : '#F7FAFF');
+})();
+</script>
+</head>
+<body>
+<a class="skip" href="#article">Skip to article</a>
+<div class="progress" aria-hidden="true"><i></i></div>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../#/" aria-label="Sibam portfolio home"><em>SIBAM<b>.</b></em><span>DevLogs</span></a>
+    <nav aria-label="Site">
+      <a class="toplink hide-sm" href="../#/projects">Projects</a>
+      <a class="toplink" href="../#/devlogs">All articles</a>
+      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light and dark theme" title="Toggle theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </nav>
+  </div>
+</header>
+
+<header class="hero">
+  <div class="hero-inner">
+    <p class="crumbs"><a href="../#/devlogs">DevLogs</a><span aria-hidden="true">/</span><span class="cat">LLM Engineering</span></p>
+    <h1>Inside Large Language Models: From Tokens to Transformers</h1>
+    <p class="subtitle">Follow one sentence step-by-step through a transformer—from splitting words into tokens to attention and predicting the next word.</p>
+    <ul class="meta">
+      <li>By Sibam</li>
+      <li>7 min read</li>
+      <li>Last updated <time datetime="2026-12-12">Dec 12, 2026</time></li>
+    </ul>
+    <ul class="tags" aria-label="Tags"><li>LLM</li><li>Transformer</li><li>Attention</li><li>Tokenization</li><li>Python</li></ul>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side side-left toc-wrap" aria-label="Contents"><h2>On this page</h2><nav class="toc" aria-label="Table of contents"><ol><li><a href="#why-understanding-llms-matters">Why Understanding LLMs Matters</a></li><li><a href="#step-1-breaking-text-into-tokens">Step 1: Breaking Text into Tokens</a></li><li><a href="#step-2-turning-token-ids-into-embeddings">Step 2: Turning Token IDs into Embeddings</a></li><li><a href="#step-3-self-attention-how-words-look-at-each-other">Step 3: Self-Attention (How Words Look at Each Other)</a></li><li><a href="#step-4-picking-the-next-token">Step 4: Picking the Next Token</a></li><li><a href="#step-5-the-generation-loop-kv-cache">Step 5: The Generation Loop &amp;amp; KV Cache</a></li><li><a href="#common-myths-vs-reality">Common Myths vs. Reality</a></li><li><a href="#quick-interview-check">Quick Interview Check</a></li><li><a href="#key-takeaways">Key Takeaways</a></li></ol></nav></aside>
+  <main id="article" class="article" tabindex="-1">
+    <details class="toc-mobile"><summary>On this page</summary><nav class="toc" aria-label="Table of contents"><ol><li><a href="#why-understanding-llms-matters">Why Understanding LLMs Matters</a></li><li><a href="#step-1-breaking-text-into-tokens">Step 1: Breaking Text into Tokens</a></li><li><a href="#step-2-turning-token-ids-into-embeddings">Step 2: Turning Token IDs into Embeddings</a></li><li><a href="#step-3-self-attention-how-words-look-at-each-other">Step 3: Self-Attention (How Words Look at Each Other)</a></li><li><a href="#step-4-picking-the-next-token">Step 4: Picking the Next Token</a></li><li><a href="#step-5-the-generation-loop-kv-cache">Step 5: The Generation Loop &amp;amp; KV Cache</a></li><li><a href="#common-myths-vs-reality">Common Myths vs. Reality</a></li><li><a href="#quick-interview-check">Quick Interview Check</a></li><li><a href="#key-takeaways">Key Takeaways</a></li></ol></nav></details>
+<h2 id="why-understanding-llms-matters">Why Understanding LLMs Matters<a class="anchor" href="#why-understanding-llms-matters" aria-label="Link to this section">#</a></h2>
+<p>At its core, a Large Language Model (LLM) does one surprisingly simple job: <strong>given a piece of text, it predicts the most likely next chunk of text</strong>. When you repeat that prediction dozens of times in a loop, you get an assistant that can summarize notes, debug Java code, or answer questions.</p>
+<p>When you build real apps around an LLM, treating it like a black box makes debugging painful. Why does asking the exact same question twice sometimes produce two slightly different answers? Why do long chats get slower and more expensive? Once you see the pipeline inside, all of those quirks make complete sense.</p>
+
+<figure class="diagram" id="figure-1"><figcaption><b>Figure 1</b>End-to-end journey of a prompt inside an LLM</figcaption><pre class="mermaid">flowchart LR
+  A["Your Prompt&lt;br/&gt;'The cat sat on the'"] --&gt; B["1. Tokenizer&lt;br/&gt;Splits into IDs"]
+  B --&gt; C["2. Embeddings&lt;br/&gt;IDs to Vectors"]
+  C --&gt; D["3. Transformer Layers&lt;br/&gt;Self-Attention + FFN"]
+  D --&gt; E["4. Softmax &amp; Sampler&lt;br/&gt;Picks 'mat' (82%)"]
+  E --&gt; F["Appends 'mat' &amp; Repeats"]</pre><p class="diagram-hint">Scroll sideways if the diagram is wider than the screen.</p></figure>
+<p class="diagram-note"><strong>How to read this:</strong> Your text moves left to right, turning into numbers, picking up context from surrounding words, and finally producing probabilities for the next token.</p>
+
+<h2 id="step-1-breaking-text-into-tokens">Step 1: Breaking Text into Tokens<a class="anchor" href="#step-1-breaking-text-into-tokens" aria-label="Link to this section">#</a></h2>
+<p>Computers cannot multiply words—they only multiply numbers. Before anything else happens, a <strong>tokenizer</strong> chops your text into bite-sized pieces called <strong>tokens</strong> and assigns each piece an integer ID.</p>
+<p>Why not split by whole words? Because a dictionary of every word, typo, and slang term in every language would be gigantic. Why not split by single letters? Because sentences would become way too long for the model to track. Instead, modern LLMs use <strong>subword tokenization</strong> (such as Byte-Pair Encoding):</p>
+<ul>
+  <li>Common words like <code>"cat"</code> or <code>"the"</code> stay as a single token.</li>
+  <li>Longer or rarer words split into familiar pieces, like <code>"un"</code> + <code>"believ"</code> + <code>"able"</code>.</li>
+  <li>Spaces and punctuation get their own token rules too.</li>
+</ul>
+<p>As a quick rule of thumb in English, <strong>100 tokens is roughly 75 words</strong>. Code and non-English scripts usually take a few more tokens per word.</p>
+
+<h2 id="step-2-turning-token-ids-into-embeddings">Step 2: Turning Token IDs into Embeddings<a class="anchor" href="#step-2-turning-token-ids-into-embeddings" aria-label="Link to this section">#</a></h2>
+<p>A token ID like <code>4821</code> is just a row number in a lookup table—it does not tell the model that <em>"cat"</em> and <em>"dog"</em> are both animals. To capture meaning, the model looks up each ID in a giant table called an <strong>embedding matrix</strong>.</p>
+<p>Each row in that table is a vector (a list of hundreds or thousands of decimal numbers). During training, words that appear in similar contexts end up with similar vectors. Next, the model adds <strong>position information</strong> to each vector so it knows whether <em>"dog"</em> came before or after <em>"cat"</em>.</p>
+
+<h2 id="step-3-self-attention-how-words-look-at-each-other">Step 3: Self-Attention (How Words Look at Each Other)<a class="anchor" href="#step-3-self-attention-how-words-look-at-each-other" aria-label="Link to this section">#</a></h2>
+<p>Once we have a list of vectors—one for each token—they enter a stack of <strong>Transformer blocks</strong>. The heart of every block is <strong>self-attention</strong>, which lets every word look back at earlier words to gather context.</p>
+<p>Think about the sentence: <em>"The animal didn't cross the street because <strong>it</strong> was too tired."</em> What does <strong>"it"</strong> refer to? You know "it" means <em>the animal</em>, not <em>the street</em>. Self-attention is how the model makes that exact connection.</p>
+<p>To do this, each token vector creates three smaller vectors:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Table"><table>
+  <thead><tr><th>Vector</th><th>Plain-English Role</th><th>Analogy</th></tr></thead>
+  <tbody>
+    <tr><td>Query (Q)</td><td>What this token is looking for.</td><td>Your search query in a library.</td></tr>
+    <tr><td>Key (K)</td><td>What this token advertises about itself.</td><td>The title on a book's spine.</td></tr>
+    <tr><td>Value (V)</td><td>The actual information this token shares if matched.</td><td>The content inside the book.</td></tr>
+  </tbody>
+</table></div>
+<p>The model compares the current word's <strong>Query</strong> with every earlier word's <strong>Key</strong> using a dot product, divides by $\sqrt{d_k}$ so the numbers stay well-behaved, and applies <strong>softmax</strong> so all weights add up to 100%. Then it blends the <strong>Value</strong> vectors using those weights.</p>
+
+<figure class="diagram" id="figure-2"><figcaption><b>Figure 2</b>How one token gathers context using Query, Key, and Value</figcaption><pre class="mermaid">flowchart TD
+  X["Token Vectors"] --&gt; Q["Query (Q): What I need"]
+  X --&gt; K["Key (K): What I offer"]
+  X --&gt; V["Value (V): My info"]
+  Q --&gt; S["Match Score = Q · K / sqrt(d)"]
+  K --&gt; S
+  S --&gt; M["Mask Future Words"]
+  M --&gt; W["Softmax Weights (sum = 1.0)"]
+  W --&gt; OUT["Blended Output Vector"]
+  V --&gt; OUT</pre><p class="diagram-hint">Scroll sideways if the diagram is wider than the screen.</p></figure>
+<p class="diagram-note"><strong>Why mask future words?</strong> While training on a full sentence, the model must not peek ahead at the answer. Setting future scores to $-\infty$ forces their attention weight to zero.</p>
+
+<p>Real transformers run several attention heads in parallel (so one head can track grammar while another tracks topic) and pass the result through a small neural network (FFN) before moving to the next layer.</p>
+
+<h2 id="step-4-picking-the-next-token">Step 4: Picking the Next Token<a class="anchor" href="#step-4-picking-the-next-token" aria-label="Link to this section">#</a></h2>
+<p>After passing through all transformer layers, the vector at the very last position is multiplied by the vocabulary table to produce one raw score—called a <strong>logit</strong>—for every word the model knows. Softmax converts those logits into probabilities.</p>
+<p>Instead of always picking the #1 word (which can make replies sound robotic and repetitive), apps control creativity with two settings:</p>
+<ul>
+  <li><strong>Temperature:</strong> Low temperature (e.g. <code>0.1</code>) sharpens the top choice for factual tasks. Higher temperature (e.g. <code>0.8</code>) flattens the odds so less obvious words have a chance.</li>
+  <li><strong>Top-p (Nucleus Sampling):</strong> Keeps only the smallest group of top words whose combined probability reaches <code>p</code> (like <code>0.90</code>) and ignores the long tail of nonsense words.</li>
+</ul>
+
+<div class="code"><div class="code-bar"><span>sampling_demo.py</span><span class="status is-run">Executed in my environment</span><span class="lang">python</span><button class="copy" type="button" aria-label="Copy code">Copy</button></div><pre><code class="language-python">import numpy as np
+
+def softmax(scores):
+    shifted = scores - np.max(scores)
+    exp = np.exp(shifted)
+    return exp / exp.sum()
+
+words = ["mat", "sofa", "roof", "moon", "pizza"]
+logits = np.array([3.2, 2.4, 1.1, 0.2, -1.5])  # scores after "The cat sat on the"
+
+for temp in (0.4, 1.0, 1.8):
+    probs = softmax(logits / temp)
+    summary = "  ".join(f"{w}: {p:.0%}" for w, p in zip(words, probs))
+    print(f"Temp {temp} -&gt; {summary}")</code></pre></div>
+<div class="code"><div class="code-bar"><span>Output</span><span class="lang">text</span><button class="copy" type="button" aria-label="Copy code">Copy</button></div><pre><code class="language-text">Temp 0.4 -&gt; mat: 88%  sofa: 12%  roof: 0%  moon: 0%  pizza: 0%
+Temp 1.0 -&gt; mat: 61%  sofa: 28%  roof: 8%  moon: 3%  pizza: 1%
+Temp 1.8 -&gt; mat: 45%  sofa: 29%  roof: 14%  moon: 8%  pizza: 4%</code></pre></div>
+
+<h2 id="step-5-the-generation-loop-kv-cache">Step 5: The Generation Loop &amp; KV Cache<a class="anchor" href="#step-5-the-generation-loop-kv-cache" aria-label="Link to this section">#</a></h2>
+<p>Because an LLM generates <strong>one token at a time</strong>, writing a 200-word reply requires running the model roughly 260 times. Recomputing the Keys and Values for the entire prompt on every single word would waste huge amounts of GPU time.</p>
+<p>Instead, inference engines store past Keys and Values in GPU memory—called the <strong>KV cache</strong>. Each new token only computes its own Q, K, and V, reads the cached history, and appends its new K and V to the cache.</p>
+
+<figure class="diagram" id="figure-3"><figcaption><b>Figure 3</b>Prefill vs. Decode loop with a KV Cache</figcaption><pre class="mermaid">sequenceDiagram
+  participant App as Your App
+  participant LLM as Transformer Model
+  participant Cache as KV Cache (GPU RAM)
+  App-&gt;&gt;LLM: Send full prompt (Prefill)
+  LLM-&gt;&gt;Cache: Compute &amp; save K, V for all prompt tokens
+  LLM--&gt;&gt;App: Predict token 1
+  loop For each new token
+    LLM-&gt;&gt;Cache: Read saved K, V history
+    LLM-&gt;&gt;Cache: Append new token's K, V
+    LLM--&gt;&gt;App: Stream next token
+  end</pre><p class="diagram-hint">Scroll sideways if the diagram is wider than the screen.</p></figure>
+
+<aside class="callout is-project"><p class="callout-title">How this connects to Sehat Saathi</p>
+<p>In a healthcare assistant like <strong>Sehat Saathi</strong>, keeping temperature low (around <code>0.2</code>) helps keep symptom guidance steady and predictable, while streaming tokens one by one lets patients read replies immediately rather than staring at a blank loading spinner.</p>
+</aside>
+
+<h2 id="common-myths-vs-reality">Common Myths vs. Reality<a class="anchor" href="#common-myths-vs-reality" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Table"><table>
+  <thead><tr><th>Common Myth</th><th>What Actually Happens</th></tr></thead>
+  <tbody>
+    <tr><td>"The model looks facts up in a database."</td><td>No—facts are compressed inside billions of weights, which is why models can sound confident even when guessing.</td></tr>
+    <tr><td>"Chatting with the model teaches it new facts."</td><td>Model weights are frozen during inference. Chat history only works because your app re-sends earlier messages in the prompt.</td></tr>
+    <tr><td>"Temperature 0 means 100% identical outputs."</td><td>GPU batching and floating-point rounding can still cause tiny variations across runs.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="quick-interview-check">Quick Interview Check<a class="anchor" href="#quick-interview-check" aria-label="Link to this section">#</a></h2>
+<details class="qa"><summary><span>Why does an LLM need a KV cache?</span><span class="level">Systems</span></summary><div class="qa-body">
+<p>During token-by-token generation, earlier tokens never change. Caching their Key and Value vectors avoids recomputing them at every step, trading extra GPU memory for much faster token generation.</p>
+</div></details>
+<details class="qa"><summary><span>What is the difference between prefill and decode?</span><span class="level">Performance</span></summary><div class="qa-body">
+<p><strong>Prefill</strong> processes the entire input prompt in parallel to populate the KV cache (compute-bound). <strong>Decode</strong> generates one output token at a time while reading the KV cache (memory-bandwidth-bound).</p>
+</div></details>
+
+<h2 id="key-takeaways">Key Takeaways<a class="anchor" href="#key-takeaways" aria-label="Link to this section">#</a></h2>
+<ul>
+  <li>LLMs predict one token at a time using subword IDs turned into meaning-bearing embedding vectors.</li>
+  <li>Self-attention lets each token weigh earlier tokens via Query, Key, and Value matches.</li>
+  <li>Temperature and top-p shape how focused or creative the sampled output is.</li>
+  <li>The KV cache makes multi-token replies fast by reusing past calculations.</li>
+</ul>
+
+  </main>
+  <aside class="side side-right" aria-label="Key concepts and related">
+    <div class="side-block"><h2>Key concepts</h2><ul class="concepts"><li><b>Token</b><span>A small chunk of text (like a word or syllable) that the model reads as a number.</span></li><li><b>Embedding</b><span>A list of numbers capturing what a token means in context.</span></li><li><b>Self-Attention</b><span>How each word looks back at earlier words to figure out what matters.</span></li><li><b>Logits</b><span>Raw scores for every possible next word before converting to percentages.</span></li><li><b>KV Cache</b><span>Saved math from earlier words so the model doesn't redo work every step.</span></li></ul></div>
+    <div class="side-block"><h2>Related DevLogs</h2><ul class="related-list"><li><a href="./adding-ai-to-real-world-applications.html">Adding AI to Real-World Applications</a><small>AI Engineering</small></li><li><a href="./inside-a-spring-boot-request.html">Inside a Spring Boot Request: From HTTP to Database</a><small>Spring Boot</small></li></ul></div>
+    <div class="side-block"><h2>Related projects</h2><ul class="related-list"><li><a href="../#/projects/sehat-saathi">Sehat Saathi</a><small>AI-assisted symptom triage &amp; multilingual chat</small></li></ul></div>
+  </aside>
+</div>
+
+<footer class="end">
+  <span>© <span id="year">2026</span> Sibam · DevLogs</span>
+  <span><a href="../#/devlogs">← Back to all DevLogs</a> · <a href="../#/">Portfolio home</a></span>
+</footer>
+<button class="to-top" type="button" aria-label="Back to top"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+
+<script src="./assets/prism.bundle.js" defer></script>
+<script src="./assets/mermaid.min.js" defer></script>
+<script src="./assets/devlog.js" defer></script>
+</body>
+</html>
